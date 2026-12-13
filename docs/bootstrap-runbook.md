@@ -37,7 +37,8 @@ private-repo checkout and tarball path is new here and has never run in CI.
   assign roles at resource-group scope (activate PIM first — without it, `az ...
   list` returns **empty** instead of erroring)
 - `terraform` >= 1.0, `gh` CLI, `ssh-keygen`
-- Access to the `UTK-Library-Systems` subscription
+- Access to the `sub-utk-library-systems-prod` subscription (formerly
+  `UTK-Library-Systems`; OIT renamed it)
 - Write access to `lib-main-images-rg` (the shared gallery lives there)
 - Admin on `utkdigitalinitiatives/volumes` (to add a deploy key)
 

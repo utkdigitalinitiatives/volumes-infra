@@ -40,7 +40,11 @@ set -euo pipefail
 PROJECT_NAME="${PROJECT_NAME:-volumes}"
 STORAGE_PREFIX="${STORAGE_PREFIX:-vol}"
 LOCATION="${LOCATION:-eastus2}"
-SUBSCRIPTION_NAME="${SUBSCRIPTION_NAME:-UTK-Library-Systems}"
+# OIT renamed the subscription from UTK-Library-Systems; `az account set` with
+# the old name fails. The ID is deliberately not used as the default: this repo
+# is public and keeps subscription IDs out of git. Override with the ID if the
+# name changes again: SUBSCRIPTION_NAME=<subscription id> ./bootstrap/azure-setup.sh
+SUBSCRIPTION_NAME="${SUBSCRIPTION_NAME:-sub-utk-library-systems-prod}"
 
 GITHUB_ORG="${GITHUB_ORG:-utkdigitalinitiatives}"
 INFRA_REPO="${INFRA_REPO:-${PROJECT_NAME}-infra}"
