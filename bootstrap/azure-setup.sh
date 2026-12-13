@@ -363,27 +363,32 @@ here, then delete both local copies:
   gh variable set BASE_IMAGE_NAME         --repo $GITHUB_ORG/$INFRA_REPO --body "$BASE_IMAGE_DEF"
   gh variable set APP_IMAGE_NAME          --repo $GITHUB_ORG/$INFRA_REPO --body "$APP_IMAGE_DEF"
   gh variable set TF_STATE_RESOURCE_GROUP --repo $GITHUB_ORG/$INFRA_REPO --body "$TFSTATE_RG"
-  gh variable set TF_STATE_STORAGE_ACCOUNT --repo $GITHUB_ORG/$INFRA_REPO --body "$STORAGE_NAME"
   gh variable set DB_ADMIN_USERNAME       --repo $GITHUB_ORG/$INFRA_REPO --body "drupaladmin"
   gh variable set DB_NAME                 --repo $GITHUB_ORG/$INFRA_REPO --body "drupal"
   gh variable set PG_MAJOR                --repo $GITHUB_ORG/$INFRA_REPO --body "18"
   gh variable set MEDIA_CONTAINER         --repo $GITHUB_ORG/$INFRA_REPO --body "drupal-media"
-  gh variable set PROD_DB_HOST            --repo $GITHUB_ORG/$INFRA_REPO --body "${PROJECT_NAME}-production-psql.postgres.database.azure.com"
   gh variable set NOTIFY_EMAIL_TO         --repo $GITHUB_ORG/$INFRA_REPO --body "<comma-separated recipients>"
   gh variable set NOTIFY_EMAIL_FROM       --repo $GITHUB_ORG/$INFRA_REPO --body "$INFRA_REPO <sender@utk.edu>"
 
-Values that only exist AFTER the corresponding terraform apply:
+Values that locate this site's resources are SECRETS, not variables, so the
+public Actions logs mask them from the first line:
+
+  gh secret set TF_STATE_STORAGE_ACCOUNT --repo $GITHUB_ORG/$INFRA_REPO --body "$STORAGE_NAME"
+  gh secret set PROD_DB_HOST             --repo $GITHUB_ORG/$INFRA_REPO --body "${PROJECT_NAME}-production-psql.postgres.database.azure.com"
+
+Values that only exist AFTER the corresponding terraform apply. All are
+secrets (gh secret set) except DRUPAL_SITE_UUID and LB_DNS_LABEL (variables):
 
   DEVTEST_DB_HOST         <- terraform -chdir=environments/devtest output -raw postgresql_fqdn
   DEVTEST_STORAGE_ACCOUNT <- terraform -chdir=environments/devtest output -raw storage_account_name
   PROD_STORAGE_ACCOUNT    <- terraform -chdir=environments/production output -raw storage_account_name
   SUBNET_ID               <- terraform -chdir=environments/production output -raw web_subnet_id
-  DRUPAL_SITE_UUID        <- grep '^uuid:' config/system.site.yml   (in a checkout of $APP_REPO)
+  DRUPAL_SITE_UUID        <- (variable) grep '^uuid:' config/system.site.yml   (in a checkout of $APP_REPO)
                              NEVER generate one. It already exists in the app repo,
                              and config:import fails against a mismatched site UUID.
   DOMAIN_NAME             <- the site FQDN
   PUBLIC_IP_ID            <- resource ID of the externally-managed public IP, if used
-  LB_DNS_LABEL            <- DNS label if Terraform creates the public IP instead
+  LB_DNS_LABEL            <- (variable) DNS label if Terraform creates the public IP instead
 
 Next: docs/bootstrap-runbook.md, from step 3.
 

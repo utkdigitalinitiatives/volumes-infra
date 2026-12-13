@@ -19,6 +19,7 @@ output "web_subnet_id" {
 output "lb_public_ip" {
   description = "Public IP address of the Load Balancer"
   value       = module.load_balancer.public_ip_address
+  sensitive   = true
 }
 
 output "lb_fqdn" {

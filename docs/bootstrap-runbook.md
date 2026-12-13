@@ -187,8 +187,8 @@ must be imported, never created").
 Then publish the outputs the workflows need:
 
 ```bash
-gh variable set DEVTEST_DB_HOST         --body "$(terraform output -raw postgresql_fqdn)"
-gh variable set DEVTEST_STORAGE_ACCOUNT --body "$(terraform output -raw storage_account_name)"
+gh secret set DEVTEST_DB_HOST         --body "$(terraform output -raw postgresql_fqdn)"
+gh secret set DEVTEST_STORAGE_ACCOUNT --body "$(terraform output -raw storage_account_name)"
 ```
 
 ## 6. First image build
@@ -319,10 +319,10 @@ first apply (`azapi_resource.private_files_defender_off`).
 Then:
 
 ```bash
-gh variable set PROD_STORAGE_ACCOUNT --body "$(terraform output -raw storage_account_name)"
-gh variable set SUBNET_ID            --body "$(terraform output -raw web_subnet_id)"
+gh secret set PROD_STORAGE_ACCOUNT   --body "$(terraform output -raw storage_account_name)"
+gh secret set SUBNET_ID              --body "$(terraform output -raw web_subnet_id)"
 gh variable set DRUPAL_SITE_UUID     --body "f9411c09-e1c6-476c-b13e-430189fba5b8"
-gh variable set DOMAIN_NAME          --body "<site fqdn>"
+gh secret set DOMAIN_NAME            --body "<site fqdn>"
 ```
 
 ## 8. Harden the state storage account

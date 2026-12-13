@@ -61,14 +61,14 @@ env:
   TF_VAR_location: ${{ vars.LOCATION }}
   TF_VAR_cost_center: ${{ vars.COST_CENTER }}
   TF_VAR_tfstate_resource_group_name: ${{ vars.TF_STATE_RESOURCE_GROUP }}
-  TF_VAR_tfstate_storage_account_name: ${{ vars.TF_STATE_STORAGE_ACCOUNT }}
+  TF_VAR_tfstate_storage_account_name: ${{ secrets.TF_STATE_STORAGE_ACCOUNT }}
   TF_VAR_admin_ssh_public_key: ${{ secrets.SSH_PUBLIC_KEY }}
   TF_VAR_gallery_name: ${{ vars.GALLERY_NAME }}
   TF_VAR_gallery_resource_group_name: ${{ vars.GALLERY_RESOURCE_GROUP }}
   TF_VAR_image_name: ${{ vars.APP_IMAGE_NAME }}
-  TF_VAR_subnet_id: ${{ vars.SUBNET_ID }}
-  TF_VAR_devtest_db_host: ${{ vars.DEVTEST_DB_HOST }}
-  TF_VAR_devtest_storage_account: ${{ vars.DEVTEST_STORAGE_ACCOUNT }}
+  TF_VAR_subnet_id: ${{ secrets.SUBNET_ID }}
+  TF_VAR_devtest_db_host: ${{ secrets.DEVTEST_DB_HOST }}
+  TF_VAR_devtest_storage_account: ${{ secrets.DEVTEST_STORAGE_ACCOUNT }}
 
 jobs:
   deploy-vm:
@@ -76,6 +76,20 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
+      # Public repo, public logs. Everything that locates this site's resources
+      # is kept out of them: the values below are secrets (masked by GitHub from
+      # the first line), this step masks the names derived from PROJECT_NAME,
+      # and "Mask Azure-assigned identifiers" masks what only Azure knows.
+      # Never mask image_version or bootstrap: GitHub drops a job output that
+      # contains a masked value, and those two cross jobs.
+      - name: Mask derived resource names
+        env:
+          PROJECT: ${{ vars.PROJECT_NAME }}
+        run: |
+          [ -n "$PROJECT" ] || exit 0
+          for s in tfstate secrets production devtest dev; do echo "::add-mask::${PROJECT}-${s}-rg"; done
+          for n in production-psql devtest-psql production-vmss; do echo "::add-mask::${PROJECT}-${n}"; done
+
       - name: Checkout code
         uses: actions/checkout@v7.0.1
 
@@ -90,6 +104,30 @@ jobs:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Mask Azure-assigned identifiers
+        env:
+          PROJECT: ${{ vars.PROJECT_NAME }}
+          PUBLIC_IP_ID: ${{ secrets.PUBLIC_IP_ID }}
+        run: |
+          mask() {
+            local v
+            v=$(printf '%s' "$1" | tr -d '[:space:]')
+            [ -n "$v" ] && echo "::add-mask::$v"
+            return 0
+          }
+          [ -n "$PROJECT" ] || exit 0
+          # Names with random suffixes, and addresses. A group that does not
+          # exist yet, or that this job cannot read, just yields nothing.
+          for rg in "${PROJECT}-tfstate-rg" "${PROJECT}-production-rg" "${PROJECT}-devtest-rg" "${PROJECT}-dev-rg"; do
+            for n in $(az storage account list -g "$rg" --query "[].name" -o tsv 2>/dev/null); do mask "$n"; done
+            for ip in $(az network public-ip list -g "$rg" --query "[].ipAddress" -o tsv 2>/dev/null); do mask "$ip"; done
+          done
+          for n in $(az keyvault list -g "${PROJECT}-secrets-rg" --query "[].name" -o tsv 2>/dev/null); do mask "$n"; done
+          if [ -n "$PUBLIC_IP_ID" ]; then
+            mask "$(az network public-ip show --ids "$PUBLIC_IP_ID" --query ipAddress -o tsv 2>/dev/null)"
+          fi
+          echo "Azure-assigned identifiers masked."
 
       # lib-main-infra makes this input mandatory, so testing cloud-init starts
       # with a manual trip to the portal to look the version up. Resolving it
@@ -181,8 +219,8 @@ jobs:
         if: inputs.sync_database && !inputs.destroy_only
         env:
           PGSSLMODE: require
-          PROD_HOST: ${{ vars.PROD_DB_HOST }}
-          DEVTEST_HOST: ${{ vars.DEVTEST_DB_HOST }}
+          PROD_HOST: ${{ secrets.PROD_DB_HOST }}
+          DEVTEST_HOST: ${{ secrets.DEVTEST_DB_HOST }}
           DB_USER: ${{ vars.DB_ADMIN_USERNAME }}
           DB_NAME: ${{ vars.DB_NAME }}
           SECRETS_RG: ${{ vars.PROJECT_NAME }}-secrets-rg
@@ -249,7 +287,7 @@ jobs:
         run: |
           terraform init \
             -backend-config="resource_group_name=${{ vars.TF_STATE_RESOURCE_GROUP }}" \
-            -backend-config="storage_account_name=${{ vars.TF_STATE_STORAGE_ACCOUNT }}" \
+            -backend-config="storage_account_name=${{ secrets.TF_STATE_STORAGE_ACCOUNT }}" \
             -backend-config="container_name=tfstate" \
             -backend-config="key=${{ inputs.environment }}/terraform.tfstate" \
             -backend-config="use_oidc=true" \
@@ -275,7 +313,11 @@ jobs:
         id: outputs
         working-directory: environments/${{ inputs.environment }}
         run: |
-          echo "public_ip=$(terraform output -raw public_ip_address)" >> "$GITHUB_OUTPUT"
+          # The IP is new on every run, so it is masked here, the moment it is
+          # known; the Terraform outputs are sensitive so the apply never prints it.
+          IP=$(terraform output -raw public_ip_address)
+          echo "::add-mask::$IP"
+          echo "public_ip=$IP" >> "$GITHUB_OUTPUT"
 
       - name: Health Check
         if: "!inputs.destroy_only"
@@ -326,11 +368,11 @@ jobs:
             echo "## Test Cloud-Init Deploy"
             echo ""
             echo "**Environment:** ${{ inputs.environment }}"
-            echo "**VM IP:** ${{ steps.outputs.outputs.public_ip }}"
             echo "**Image Version:** ${{ steps.image.outputs.version }}"
             echo ""
-            echo "**HTTP:** http://${{ steps.outputs.outputs.public_ip }}"
-            echo "**HTTPS:** https://${{ steps.outputs.outputs.public_ip }}"
+            echo "**VM IP:** masked in this public log. Get it with:"
+            echo '`az vm list-ip-addresses -g <PROJECT_NAME>-dev-rg -o table` (the group name is masked here too)'
+            echo "then open https://<IP>/user/login (self-signed certificate)."
             echo ""
             echo "Remember to clean up: re-run this workflow with \`destroy_only=true\`"
           } >> "$GITHUB_STEP_SUMMARY"

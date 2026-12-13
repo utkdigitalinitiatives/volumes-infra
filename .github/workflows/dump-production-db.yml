@@ -56,21 +56,59 @@ jobs:
       PSQL_NAME: ${{ vars.PROJECT_NAME }}-production-psql
       SECRETS_RG: ${{ vars.PROJECT_NAME }}-secrets-rg
       DEVTEST_RG: ${{ vars.PROJECT_NAME }}-devtest-rg
-      PROD_HOST: ${{ vars.PROD_DB_HOST }}
+      PROD_HOST: ${{ secrets.PROD_DB_HOST }}
       DB_USER: ${{ vars.DB_ADMIN_USERNAME }}
       DB_NAME: ${{ vars.DB_NAME }}
-      STORAGE_ACCOUNT: ${{ vars.DEVTEST_STORAGE_ACCOUNT }}
+      STORAGE_ACCOUNT: ${{ secrets.DEVTEST_STORAGE_ACCOUNT }}
       DUMP_CONTAINER: db-dumps
       PG_MAJOR: ${{ vars.PG_MAJOR || '18' }}
       PGSSLMODE: require
 
     steps:
+      # Public repo, public logs. Everything that locates this site's resources
+      # is kept out of them: the values below are secrets (masked by GitHub from
+      # the first line), this step masks the names derived from PROJECT_NAME,
+      # and "Mask Azure-assigned identifiers" masks what only Azure knows.
+      # Never mask image_version or bootstrap: GitHub drops a job output that
+      # contains a masked value, and those two cross jobs.
+      - name: Mask derived resource names
+        env:
+          PROJECT: ${{ vars.PROJECT_NAME }}
+        run: |
+          [ -n "$PROJECT" ] || exit 0
+          for s in tfstate secrets production devtest dev; do echo "::add-mask::${PROJECT}-${s}-rg"; done
+          for n in production-psql devtest-psql production-vmss; do echo "::add-mask::${PROJECT}-${n}"; done
+
       - name: Azure Login
         uses: azure/login@v3.0.0
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Mask Azure-assigned identifiers
+        env:
+          PROJECT: ${{ vars.PROJECT_NAME }}
+          PUBLIC_IP_ID: ${{ secrets.PUBLIC_IP_ID }}
+        run: |
+          mask() {
+            local v
+            v=$(printf '%s' "$1" | tr -d '[:space:]')
+            [ -n "$v" ] && echo "::add-mask::$v"
+            return 0
+          }
+          [ -n "$PROJECT" ] || exit 0
+          # Names with random suffixes, and addresses. A group that does not
+          # exist yet, or that this job cannot read, just yields nothing.
+          for rg in "${PROJECT}-tfstate-rg" "${PROJECT}-production-rg" "${PROJECT}-devtest-rg" "${PROJECT}-dev-rg"; do
+            for n in $(az storage account list -g "$rg" --query "[].name" -o tsv 2>/dev/null); do mask "$n"; done
+            for ip in $(az network public-ip list -g "$rg" --query "[].ipAddress" -o tsv 2>/dev/null); do mask "$ip"; done
+          done
+          for n in $(az keyvault list -g "${PROJECT}-secrets-rg" --query "[].name" -o tsv 2>/dev/null); do mask "$n"; done
+          if [ -n "$PUBLIC_IP_ID" ]; then
+            mask "$(az network public-ip show --ids "$PUBLIC_IP_ID" --query ipAddress -o tsv 2>/dev/null)"
+          fi
+          echo "Azure-assigned identifiers masked."
 
       - name: Check production PostgreSQL is running
         run: |

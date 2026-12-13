@@ -17,16 +17,19 @@ output "vm_name" {
 output "private_ip_address" {
   description = "Private IP address of the dev VM"
   value       = module.dev_vm.private_ip_address
+  sensitive   = true
 }
 
 output "public_ip_address" {
   description = "Public IP address of the dev VM"
   value       = module.dev_vm.public_ip_address
+  sensitive   = true
 }
 
 output "ssh_connection_string" {
   description = "SSH connection command for the dev VM"
   value       = module.dev_vm.ssh_connection_string
+  sensitive   = true
 }
 
 output "vm_identity_principal_id" {
