@@ -281,10 +281,11 @@ jobs:
           # Authenticated with the account key, not --auth-mode login, because
           # the Actions service principal holds control-plane Contributor on the
           # resource groups and NO data-plane role on this storage account.
-          # (bootstrap/azure-setup.sh grants Storage Blob Data Contributor on the
-          # tfstate account only.) Contributor can list keys, which is how the
-          # blob sync job in build-on-dispatch.yml works too. Developers reading
-          # the blob back out use RBAC and --auth-mode login; they never see this.
+          # (bootstrap/azure-setup.sh grants Storage Blob Data Contributor only on
+          # this site's container in the shared state account.) Contributor can
+          # list keys, which is how the blob sync job in build-on-dispatch.yml
+          # works too. Developers reading the blob back out use RBAC and
+          # --auth-mode login; they never see this.
           KEY=$(az storage account keys list \
             --account-name "$STORAGE_ACCOUNT" \
             --query "[0].value" -o tsv)
