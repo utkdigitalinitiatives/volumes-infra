@@ -8,7 +8,7 @@ location        = "eastus2"
 cost_center     = "REPLACE_WITH_COST_CENTER"
 
 tfstate_resource_group_name  = "lib-tfstate-rg"
-tfstate_storage_account_name = "REPLACE_WITH_STATE_STORAGE_ACCOUNT"
+tfstate_storage_account_name = "libtfstate243bd456"
 tfstate_container_name       = "volumes"
 
 # Local applies authenticate with the Azure CLI, not a GitHub OIDC token.

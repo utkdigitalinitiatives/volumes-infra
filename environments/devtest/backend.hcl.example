@@ -1,7 +1,7 @@
 # Terraform backend configuration for Azure Storage.
-# Copy to backend.hcl (gitignored) and fill in the name of the shared state
-# storage account (lib-tfstate-rg, shared by the Drupal sites). Each site has its
-# own container; this one is "volumes". Keep the account name out of git.
+# Copy to backend.hcl (gitignored); no values to fill in. The state lives in the
+# storage account shared by the Drupal sites (lib-tfstate-rg), one container per
+# site; this one is "volumes".
 #
 # Run: terraform init -backend-config=backend.hcl \
 #        -backend-config="use_azuread_auth=true"
@@ -10,6 +10,6 @@
 # Azure CLI session instead.
 
 resource_group_name  = "lib-tfstate-rg"
-storage_account_name = "REPLACE_WITH_STATE_STORAGE_ACCOUNT"
+storage_account_name = "libtfstate243bd456"
 container_name       = "volumes"
 key                  = "devtest/terraform.tfstate"

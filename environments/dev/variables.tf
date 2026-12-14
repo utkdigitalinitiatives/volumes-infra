@@ -35,8 +35,9 @@ variable "tfstate_resource_group_name" {
 }
 
 variable "tfstate_storage_account_name" {
-  description = "Shared Terraform state storage account name (created by hand; see docs/bootstrap-runbook.md step 1)"
+  description = "Shared Terraform state storage account name (created by hand; see docs/bootstrap-runbook.md step 1a)"
   type        = string
+  default     = "libtfstate243bd456"
 }
 
 variable "tfstate_container_name" {

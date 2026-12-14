@@ -33,8 +33,8 @@
 # utkdigitalinitiatives/volumes-infra already created (the OIDC subject is read
 # from it).
 #
-# Usage (the state account name is not in this public repo, so pass it):
-#   TF_STATE_STORAGE_ACCOUNT=<shared state account> ./bootstrap/azure-setup.sh
+# Usage:
+#   ./bootstrap/azure-setup.sh
 # ==============================================================================
 
 set -euo pipefail
@@ -69,10 +69,11 @@ APP_IMAGE_DEF="${APP_IMAGE_DEF:-${PROJECT_NAME}-rocky-linux-9}"
 SP_NAME="${PROJECT_NAME}-github-actions"
 
 # The SHARED Terraform state account. It must already exist, with this site's
-# container in it. The account name has no default: it is kept out of this
-# public repo.
+# container in it. Created by hand on 2026-12-14 (runbook step 1a). The name is
+# not a secret: the account has no shared keys and no public access, so only
+# identities holding a role on a container can read anything.
 TF_STATE_RESOURCE_GROUP="${TF_STATE_RESOURCE_GROUP:-lib-tfstate-rg}"
-TF_STATE_STORAGE_ACCOUNT="${TF_STATE_STORAGE_ACCOUNT:-}"
+TF_STATE_STORAGE_ACCOUNT="${TF_STATE_STORAGE_ACCOUNT:-libtfstate243bd456}"
 TF_STATE_CONTAINER="${TF_STATE_CONTAINER:-$PROJECT_NAME}"
 
 SECRETS_RG="${PROJECT_NAME}-secrets-rg"
@@ -86,13 +87,6 @@ DEV_RG="${PROJECT_NAME}-dev-rg"
 ALL_RGS=("$SECRETS_RG" "$PRODUCTION_RG" "$DEVTEST_RG" "$DEV_RG")
 
 banner() { printf '\n=== %s ===\n' "$1"; }
-
-if [ -z "$TF_STATE_STORAGE_ACCOUNT" ]; then
-  echo "ERROR: set TF_STATE_STORAGE_ACCOUNT to the shared state account in $TF_STATE_RESOURCE_GROUP:" >&2
-  echo "  TF_STATE_STORAGE_ACCOUNT=<name> ./bootstrap/azure-setup.sh" >&2
-  echo "Create the account first if it does not exist: docs/bootstrap-runbook.md step 1." >&2
-  exit 1
-fi
 
 # --- Subscription -------------------------------------------------------------
 

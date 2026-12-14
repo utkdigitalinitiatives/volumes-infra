@@ -105,8 +105,9 @@ az storage account blob-service-properties update -n "$SA" -g "$RG" --enable-ver
 az storage container-rm create --storage-account "$SA" -g "$RG" -n volumes
 ```
 
-- Keep the account name out of git: this repo is public. It goes into the
-  bootstrap's environment and the `TF_STATE_STORAGE_ACCOUNT` variable only.
+- The account created this way is `libtfstate243bd456`. It is the default in the
+  bootstrap, the environments' variables and the example files. If it is ever
+  re-created under another name, change it in all of those (grep for it).
 - `container-rm` works through the management plane, so it needs no blob role.
 - Add a `CanNotDelete` lock on `lib-tfstate-rg`. `locks/write` is not in
   Contributor or Role Based Access Control Administrator, so an Owner (or User
@@ -116,7 +117,7 @@ az storage container-rm create --storage-account "$SA" -g "$RG" -n volumes
 ### 1b. The bootstrap
 
 ```bash
-TF_STATE_STORAGE_ACCOUNT=<shared state account> ./bootstrap/azure-setup.sh
+./bootstrap/azure-setup.sh
 ```
 
 Creates the four resource groups (secrets, production, devtest, dev), the
@@ -164,7 +165,7 @@ rm -f ./app-repo-deploy-key ./app-repo-deploy-key.pub
 
 ```bash
 cd environments/secrets
-cp backend.hcl.example backend.hcl          # fill in the shared state account name
+cp backend.hcl.example backend.hcl          # nothing to fill in
 cp terraform.tfvars.example terraform.tfvars # fill in subscription, cost center, SP object ID
 terraform init -backend-config=backend.hcl -backend-config="use_azuread_auth=true"
 terraform apply

@@ -253,7 +253,7 @@ live in Key Vault, not here.
 | `BASE_IMAGE_VERSION` | *(empty)* | optional — pin the base image |
 | `APP_IMAGE_NAME` | `volumes-rocky-linux-9` | bootstrap |
 | `TF_STATE_RESOURCE_GROUP` | `lib-tfstate-rg` | bootstrap (shared) |
-| `TF_STATE_STORAGE_ACCOUNT` | the shared state account | bootstrap (shared) — passed to the script, not in git |
+| `TF_STATE_STORAGE_ACCOUNT` | `libtfstate243bd456` | bootstrap (shared) |
 | `TF_STATE_CONTAINER` | `volumes` | bootstrap — this site's container in the shared account |
 | `DB_ADMIN_USERNAME` / `DB_NAME` | `drupaladmin` / `drupal` | bootstrap |
 | `PG_MAJOR` | `18` | bootstrap — pins the server *and* the runner's `pg_dump` |
