@@ -174,6 +174,14 @@ via `data "azurerm_resource_group"`, not created by it. That is what allows the
 CI service principal to be scoped per-resource-group instead of holding
 subscription-wide Contributor.
 
+Terraform state lives in a storage account **shared by the Drupal sites**, in
+`lib-tfstate-rg`, one container per site (`volumes` here). It is created once by
+hand (runbook step 1), not by the bootstrap, and this site's service principal
+gets Storage Blob Data Contributor on its own container only: Contributor on the
+shared group would let it list the account keys and read every site's state.
+Shared key access is off. mccarthy and lib-main still keep their own state
+accounts and are to move into the shared one later.
+
 ## The private app repo
 
 `volumes` is private; `mccarthy-index` is public. That one difference changes
@@ -244,8 +252,9 @@ live in Key Vault, not here.
 | `BASE_IMAGE_NAME` | `drupal-base-rocky-linux-9` | bootstrap (shared) |
 | `BASE_IMAGE_VERSION` | *(empty)* | optional — pin the base image |
 | `APP_IMAGE_NAME` | `volumes-rocky-linux-9` | bootstrap |
-| `TF_STATE_RESOURCE_GROUP` | `volumes-tfstate-rg` | bootstrap |
-| `TF_STATE_STORAGE_ACCOUNT` | generated | bootstrap |
+| `TF_STATE_RESOURCE_GROUP` | `lib-tfstate-rg` | bootstrap (shared) |
+| `TF_STATE_STORAGE_ACCOUNT` | `libtfstate243bd456` | bootstrap (shared) |
+| `TF_STATE_CONTAINER` | `volumes` | bootstrap — this site's container in the shared account |
 | `DB_ADMIN_USERNAME` / `DB_NAME` | `drupaladmin` / `drupal` | bootstrap |
 | `PG_MAJOR` | `18` | bootstrap — pins the server *and* the runner's `pg_dump` |
 | `MEDIA_CONTAINER` | `drupal-media` | bootstrap |
@@ -314,6 +323,7 @@ Things the app repo should do that the earlier sites learned the hard way:
 | First-boot install | site name = project name, admin mail `admin@example.com`, no site mail | `Volumes \| UTK Libraries`, `librarieswebsite@utk.edu` for site and admin, username `admin` — the devs' choices, as variables |
 | lib-main leftovers in cloud-init | Pantheon `migrate` DB, `s3fs` cleanup, inert `file_default_scheme` | removed |
 | `docs/` | `TODO.md` is ~3,300 lines of history | fresh; history stays in mccarthy-infra |
+| Terraform state | own `mccarthy-tfstate-rg` account, container `tfstate`, created by its bootstrap | shared `lib-tfstate-rg` account, container `volumes`, created by hand; bootstrap only grants roles on the container |
 
 Everything else — OIDC, per-RG scoping, data-source resource groups, the
 three-gate health checks, the image-version guard, the private files share,

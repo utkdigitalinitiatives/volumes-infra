@@ -19,7 +19,7 @@ order that actually works there, not the order they were first written in.
 | 5. `environments/devtest` | not started |
 | 6. First image build (bootstrap) | not started |
 | 7. `environments/production` | not started |
-| 8. Harden state account | not started |
+| 8. ~~Harden state account~~ | not needed: the shared account is created with shared keys off |
 | 9. App repo wiring | not started |
 | 10. Re-enable schedule | not started |
 
@@ -41,6 +41,8 @@ private-repo checkout and tarball path is new here and has never run in CI.
   `UTK-Library-Systems`; OIT renamed it)
 - Write access to `lib-main-images-rg` (the shared gallery lives there)
 - Admin on `utkdigitalinitiatives/volumes` (to add a deploy key)
+- The shared Terraform state account in `lib-tfstate-rg`, with a `volumes`
+  container (step 1 below creates it if it does not exist yet)
 
 ---
 
@@ -80,16 +82,59 @@ mccarthy-infra ran that way unnoticed. Check with
 
 ## 1. Run the bootstrap script
 
+### 1a. The shared Terraform state account (once, by hand)
+
+Terraform state for the Drupal sites lives in one storage account in
+`lib-tfstate-rg`, one container per site. It belongs to no single site, so no
+site's bootstrap creates it and no site's service principal can manage it.
+Created for volumes first (2026-12-14); mccarthy and lib-main move in later.
+
+If it already exists, only add this site's container (the `container-rm` line)
+and skip to 1b. Otherwise, in one shell (zsh: no `#` comments at the prompt):
+
+```bash
+RG=lib-tfstate-rg
+LOC=eastus2
+SA=libtfstate$(openssl rand -hex 4); echo "$SA"
+az group create -n "$RG" -l "$LOC"
+az storage account create -n "$SA" -g "$RG" -l "$LOC" --sku Standard_LRS --kind StorageV2 \
+  --min-tls-version TLS1_2 --allow-blob-public-access false --allow-shared-key-access false
+az storage account blob-service-properties update -n "$SA" -g "$RG" --enable-versioning true \
+  --enable-delete-retention true --delete-retention-days 30 \
+  --enable-container-delete-retention true --container-delete-retention-days 30
+az storage container-rm create --storage-account "$SA" -g "$RG" -n volumes
+```
+
+- The account created this way is `libtfstate243bd456`. It is the default in the
+  bootstrap, the environments' variables and the example files. If it is ever
+  re-created under another name, change it in all of those (grep for it).
+- `container-rm` works through the management plane, so it needs no blob role.
+- Add a `CanNotDelete` lock on `lib-tfstate-rg`. `locks/write` is not in
+  Contributor or Role Based Access Control Administrator, so an Owner (or User
+  Access Administrator) has to add it:
+  `az lock create -n do-not-delete -g lib-tfstate-rg --lock-type CanNotDelete`.
+
+### 1b. The bootstrap
+
 ```bash
 ./bootstrap/azure-setup.sh
 ```
 
-Creates the five resource groups, the Terraform state storage account, the
+Creates the four resource groups (secrets, production, devtest, dev), the
 `volumes-rocky-linux-9` image definition inside the **shared** gallery, and the
 `volumes-github-actions` service principal with federated OIDC credentials and
-no password. It is idempotent; re-run freely.
+no password. It checks that the shared state account and the `volumes`
+container exist, and grants Storage Blob Data Contributor on that container to
+the service principal and to you. It is idempotent; re-run freely.
+
+It also needs a Microsoft Graph token for the app registration. If `az ad ...`
+fails with AADSTS50076 or AADSTS50158, log in again with
+`az login --scope https://graph.microsoft.com//.default`.
 
 It does **not**:
+
+- create, change or grant anything on the shared state account itself, or give
+  the service principal any role on `lib-tfstate-rg`;
 
 - accept Rocky Linux marketplace terms — already accepted in this subscription
   for lib-main;
@@ -120,7 +165,7 @@ rm -f ./app-repo-deploy-key ./app-repo-deploy-key.pub
 
 ```bash
 cd environments/secrets
-cp backend.hcl.example backend.hcl          # fill in the storage account name
+cp backend.hcl.example backend.hcl          # nothing to fill in
 cp terraform.tfvars.example terraform.tfvars # fill in subscription, cost center, SP object ID
 terraform init -backend-config=backend.hcl -backend-config="use_azuread_auth=true"
 terraform apply
@@ -138,9 +183,10 @@ all that is needed. `devtest` and `production` *do* declare one, already `false`
 in their example tfvars.
 
 `use_azuread_auth=true` also means **you** need `Storage Blob Data Contributor`
-on the state storage account. The bootstrap script grants it to the signed-in
-user. Owner at subscription scope is not sufficient — it carries no data-plane
-blob access.
+on the `volumes` container of the shared state account. The bootstrap script
+grants it to the signed-in user. Owner at subscription scope is not sufficient —
+it carries no data-plane blob access. The account has no shared keys, so there
+is no fallback.
 
 ## 4. Seed the manual Key Vault secrets
 
@@ -327,17 +373,9 @@ gh variable set DOMAIN_NAME          --body "<site fqdn>"
 
 ## 8. Harden the state storage account
 
-Once `terraform init` and `plan` have both succeeded against the Entra-auth
-backend, and the role assignment has had a few minutes to propagate:
-
-```bash
-az storage account update --name <state account> \
-  --resource-group volumes-tfstate-rg --allow-shared-key-access false
-```
-
-Doing this **before** `Storage Blob Data Contributor` has propagated locks you
-out of your own state. Check every consumer first — there is no shared-key
-fallback afterwards:
+Nothing to do. The shared state account was created with
+`--allow-shared-key-access false` (step 1a), so every consumer has used Entra
+auth from the start:
 
 - all `terraform init` calls in `.github/workflows/` pass
   `use_azuread_auth=true` (and `use_oidc=true`)

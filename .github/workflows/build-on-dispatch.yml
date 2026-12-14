@@ -49,6 +49,7 @@ env:
   TF_VAR_devtest_storage_account: ${{ vars.DEVTEST_STORAGE_ACCOUNT }}
   TF_VAR_tfstate_resource_group_name: ${{ vars.TF_STATE_RESOURCE_GROUP }}
   TF_VAR_tfstate_storage_account_name: ${{ vars.TF_STATE_STORAGE_ACCOUNT }}
+  TF_VAR_tfstate_container_name: ${{ vars.TF_STATE_CONTAINER }}
 
 jobs:
   # ---------------------------------------------------------------------------
@@ -561,7 +562,7 @@ jobs:
           terraform init \
             -backend-config="resource_group_name=${{ vars.TF_STATE_RESOURCE_GROUP }}" \
             -backend-config="storage_account_name=${{ vars.TF_STATE_STORAGE_ACCOUNT }}" \
-            -backend-config="container_name=tfstate" \
+            -backend-config="container_name=${{ vars.TF_STATE_CONTAINER }}" \
             -backend-config="key=dev/terraform.tfstate" \
             -backend-config="use_oidc=true" \
             -backend-config="use_azuread_auth=true"

@@ -9,8 +9,9 @@
 # after a partial failure is safe.
 #
 # What this creates:
-#   - Five resource groups (tfstate, secrets, production, devtest, dev)
-#   - The Terraform state storage account + tfstate container
+#   - Four resource groups (secrets, production, devtest, dev)
+#   - Storage Blob Data Contributor on this site's container in the SHARED
+#     Terraform state account (the account itself is NOT created here)
 #   - An app image definition in the SHARED Compute Gallery owned by
 #     lib-main-infra (the gallery itself is NOT created here)
 #   - An Entra app registration + service principal with federated (OIDC)
@@ -21,6 +22,10 @@
 #   - Accept Rocky Linux marketplace terms. Those are per-subscription and were
 #     already accepted for lib-main in this same subscription.
 #   - Build a base image. lib-main-infra owns and rebuilds it monthly.
+#   - Create the Terraform state storage. One account in lib-tfstate-rg holds
+#     the state of every Drupal site, one container each. It is created once, by
+#     hand (docs/bootstrap-runbook.md step 1), because it belongs to no one site,
+#     and no site's service principal may manage it.
 #   - Seed Key Vault secrets. See docs/bootstrap-runbook.md step 4.
 #
 # Prerequisites: az CLI logged in with rights to create app registrations and
@@ -30,7 +35,6 @@
 #
 # Usage:
 #   ./bootstrap/azure-setup.sh
-#   PROJECT_NAME=othersite ./bootstrap/azure-setup.sh
 # ==============================================================================
 
 set -euo pipefail
@@ -64,13 +68,23 @@ APP_IMAGE_DEF="${APP_IMAGE_DEF:-${PROJECT_NAME}-rocky-linux-9}"
 
 SP_NAME="${PROJECT_NAME}-github-actions"
 
-TFSTATE_RG="${PROJECT_NAME}-tfstate-rg"
+# The SHARED Terraform state account. It must already exist, with this site's
+# container in it. Created by hand on 2026-12-14 (runbook step 1a). The name is
+# not a secret: the account has no shared keys and no public access, so only
+# identities holding a role on a container can read anything.
+TF_STATE_RESOURCE_GROUP="${TF_STATE_RESOURCE_GROUP:-lib-tfstate-rg}"
+TF_STATE_STORAGE_ACCOUNT="${TF_STATE_STORAGE_ACCOUNT:-libtfstate243bd456}"
+TF_STATE_CONTAINER="${TF_STATE_CONTAINER:-$PROJECT_NAME}"
+
 SECRETS_RG="${PROJECT_NAME}-secrets-rg"
 PRODUCTION_RG="${PROJECT_NAME}-production-rg"
 DEVTEST_RG="${PROJECT_NAME}-devtest-rg"
 DEV_RG="${PROJECT_NAME}-dev-rg"
 
-ALL_RGS=("$TFSTATE_RG" "$SECRETS_RG" "$PRODUCTION_RG" "$DEVTEST_RG" "$DEV_RG")
+# The state resource group is deliberately NOT in this list. It is shared, and
+# Contributor on it would let this site's service principal list the account
+# keys and read every site's state, which holds their database passwords.
+ALL_RGS=("$SECRETS_RG" "$PRODUCTION_RG" "$DEVTEST_RG" "$DEV_RG")
 
 banner() { printf '\n=== %s ===\n' "$1"; }
 
@@ -144,42 +158,37 @@ else
   echo "created: $APP_IMAGE_DEF"
 fi
 
-# --- Terraform state storage --------------------------------------------------
+# --- Preflight: the shared Terraform state storage ------------------------------
+#
+# Checked through the management plane, so it works before any blob role exists.
+# This script never creates or changes the account: see the header.
 
-banner "Terraform state storage"
-STORAGE_NAME=$(az storage account list --resource-group "$TFSTATE_RG" \
-  --query "[?starts_with(name, '${PROJECT_NAME//-/}tfstate')].name | [0]" -o tsv 2>/dev/null || true)
+banner "Preflight: shared Terraform state"
+STORAGE_ID=$(az storage account show --name "$TF_STATE_STORAGE_ACCOUNT" \
+  --resource-group "$TF_STATE_RESOURCE_GROUP" --query id -o tsv 2>/dev/null || true)
+if [ -z "$STORAGE_ID" ]; then
+  echo "ERROR: state account $TF_STATE_STORAGE_ACCOUNT not found in $TF_STATE_RESOURCE_GROUP." >&2
+  echo "Check the name, or create it first: docs/bootstrap-runbook.md step 1." >&2
+  exit 1
+fi
+echo "Found $TF_STATE_STORAGE_ACCOUNT"
 
-if [ -n "$STORAGE_NAME" ] && [ "$STORAGE_NAME" != "null" ]; then
-  echo "exists:  $STORAGE_NAME"
-else
-  # <project>tfstate<8 hex> must stay within the 24-char storage account limit.
-  STORAGE_NAME="${PROJECT_NAME//-/}tfstate$(openssl rand -hex 4)"
-  if [ ${#STORAGE_NAME} -gt 24 ]; then
-    echo "ERROR: generated storage account name '$STORAGE_NAME' is ${#STORAGE_NAME} chars (max 24)." >&2
-    echo "Shorten PROJECT_NAME or set STORAGE_NAME manually." >&2
-    exit 1
-  fi
-  az storage account create \
-    --name "$STORAGE_NAME" \
-    --resource-group "$TFSTATE_RG" \
-    --location "$LOCATION" \
-    --sku Standard_LRS \
-    --kind StorageV2 \
-    --min-tls-version TLS1_2 \
-    --allow-blob-public-access false \
-    --output none
-  echo "created: $STORAGE_NAME"
+if ! az storage container-rm show --storage-account "$TF_STATE_STORAGE_ACCOUNT" \
+    --resource-group "$TF_STATE_RESOURCE_GROUP" --name "$TF_STATE_CONTAINER" >/dev/null 2>&1; then
+  echo "ERROR: container $TF_STATE_CONTAINER not found in $TF_STATE_STORAGE_ACCOUNT." >&2
+  echo "Create it first: docs/bootstrap-runbook.md step 1." >&2
+  exit 1
+fi
+echo "Found container $TF_STATE_CONTAINER"
+
+if [ "$(az storage account show --ids "$STORAGE_ID" --query allowSharedKeyAccess -o tsv)" != "false" ]; then
+  echo "WARNING: shared key access is enabled on $TF_STATE_STORAGE_ACCOUNT. It should be off;" >&2
+  echo "         every consumer here uses Entra auth (use_azuread_auth=true)." >&2
 fi
 
-if az storage container show --name tfstate --account-name "$STORAGE_NAME" --auth-mode login >/dev/null 2>&1; then
-  echo "exists:  container tfstate"
-else
-  az storage container create --name tfstate --account-name "$STORAGE_NAME" --auth-mode login --output none
-  echo "created: container tfstate"
-fi
+# Data-plane roles are granted on this site's container only, never the account.
+STATE_SCOPE="$STORAGE_ID/blobServices/default/containers/$TF_STATE_CONTAINER"
 
-STORAGE_ID=$(az storage account show --name "$STORAGE_NAME" --resource-group "$TFSTATE_RG" --query id -o tsv)
 
 # --- Service principal with federated (OIDC) credentials -----------------------
 #
@@ -284,7 +293,7 @@ add_federated_credential "github-pull-request" "${SUB_PREFIX}:pull_request"
 
 assign_role() {
   local role="$1" scope="$2"
-  if az role assignment list --assignee "$SP_OBJECT_ID" --role "$role" --scope "$scope" \
+  if az role assignment list --assignee-object-id "$SP_OBJECT_ID" --fill-principal-name false --role "$role" --scope "$scope" \
       --query "[0].id" -o tsv 2>/dev/null | grep -q .; then
     echo "exists:  $role on ${scope##*/}"
   else
@@ -308,28 +317,29 @@ assign_role "Contributor" "/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$SHARE
 # alone cannot write role assignments.
 assign_role "Role Based Access Control Administrator" "/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$SECRETS_RG"
 
-# Required because every `terraform init` passes use_azuread_auth=true.
-# MUST exist before shared key access is disabled (see the note below).
-assign_role "Storage Blob Data Contributor" "$STORAGE_ID"
+# Required because every `terraform init` passes use_azuread_auth=true, and
+# the shared account has no shared keys. Scoped to this site's container, so the
+# service principal cannot read the other sites' state.
+assign_role "Storage Blob Data Contributor" "$STATE_SCOPE"
 
-# The same grant for the human running the local applies in runbook steps 3-6.
+# The same grant for the human running the local applies in runbook steps 3-7.
 # Owner at subscription scope does NOT confer data-plane blob access, so without
 # this a local `terraform init -backend-config=use_azuread_auth=true` cannot read
 # state -- the SP grant above only helps CI.
 OPERATOR_OBJECT_ID=$(az ad signed-in-user show --query id -o tsv 2>/dev/null || true)
 if [ -n "$OPERATOR_OBJECT_ID" ]; then
-  if az role assignment list --assignee "$OPERATOR_OBJECT_ID" --role "Storage Blob Data Contributor" \
-      --scope "$STORAGE_ID" --query "[0].id" -o tsv 2>/dev/null | grep -q .; then
-    echo "exists:  Storage Blob Data Contributor on ${STORAGE_ID##*/} (operator)"
+  if az role assignment list --assignee-object-id "$OPERATOR_OBJECT_ID" --fill-principal-name false --role "Storage Blob Data Contributor" \
+      --scope "$STATE_SCOPE" --query "[0].id" -o tsv 2>/dev/null | grep -q .; then
+    echo "exists:  Storage Blob Data Contributor on ${STATE_SCOPE##*/} (operator)"
   else
     az role assignment create --assignee-object-id "$OPERATOR_OBJECT_ID" \
       --assignee-principal-type User \
-      --role "Storage Blob Data Contributor" --scope "$STORAGE_ID" --output none
-    echo "created: Storage Blob Data Contributor on ${STORAGE_ID##*/} (operator)"
+      --role "Storage Blob Data Contributor" --scope "$STATE_SCOPE" --output none
+    echo "created: Storage Blob Data Contributor on ${STATE_SCOPE##*/} (operator)"
   fi
 else
   echo "WARNING: could not resolve the signed-in user; grant yourself" >&2
-  echo "         Storage Blob Data Contributor on $STORAGE_ID before a local apply." >&2
+  echo "         Storage Blob Data Contributor on $STATE_SCOPE before a local apply." >&2
 fi
 
 # --- Summary ------------------------------------------------------------------
@@ -362,8 +372,9 @@ here, then delete both local copies:
   gh variable set GALLERY_RESOURCE_GROUP  --repo $GITHUB_ORG/$INFRA_REPO --body "$SHARED_GALLERY_RG"
   gh variable set BASE_IMAGE_NAME         --repo $GITHUB_ORG/$INFRA_REPO --body "$BASE_IMAGE_DEF"
   gh variable set APP_IMAGE_NAME          --repo $GITHUB_ORG/$INFRA_REPO --body "$APP_IMAGE_DEF"
-  gh variable set TF_STATE_RESOURCE_GROUP --repo $GITHUB_ORG/$INFRA_REPO --body "$TFSTATE_RG"
-  gh variable set TF_STATE_STORAGE_ACCOUNT --repo $GITHUB_ORG/$INFRA_REPO --body "$STORAGE_NAME"
+  gh variable set TF_STATE_RESOURCE_GROUP --repo $GITHUB_ORG/$INFRA_REPO --body "$TF_STATE_RESOURCE_GROUP"
+  gh variable set TF_STATE_STORAGE_ACCOUNT --repo $GITHUB_ORG/$INFRA_REPO --body "$TF_STATE_STORAGE_ACCOUNT"
+  gh variable set TF_STATE_CONTAINER      --repo $GITHUB_ORG/$INFRA_REPO --body "$TF_STATE_CONTAINER"
   gh variable set DB_ADMIN_USERNAME       --repo $GITHUB_ORG/$INFRA_REPO --body "drupaladmin"
   gh variable set DB_NAME                 --repo $GITHUB_ORG/$INFRA_REPO --body "drupal"
   gh variable set PG_MAJOR                --repo $GITHUB_ORG/$INFRA_REPO --body "18"
@@ -387,15 +398,8 @@ Values that only exist AFTER the corresponding terraform apply:
 
 Next: docs/bootstrap-runbook.md, from step 3.
 
-NOTE ON DISABLING SHARED KEYS:
-The state storage account still permits shared key access. Terraform is already
-configured for Entra auth (use_azuread_auth=true) and the role assignment above
-grants it. Once you have confirmed a successful 'terraform init' + 'plan',
-harden it with:
-
-  az storage account update --name $STORAGE_NAME \\
-    --resource-group $TFSTATE_RG --allow-shared-key-access false
-
-Do NOT run that before the Storage Blob Data Contributor assignment has
-propagated (allow a few minutes) or you will lock yourself out of state.
+The Terraform state lives in the shared account $TF_STATE_STORAGE_ACCOUNT
+($TF_STATE_RESOURCE_GROUP), container $TF_STATE_CONTAINER. Use those values in
+each environment's backend.hcl and terraform.tfvars. Role assignments can take a
+few minutes to propagate; if the first 'terraform init' gets a 403, wait and retry.
 EOF
