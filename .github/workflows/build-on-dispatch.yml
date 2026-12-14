@@ -650,7 +650,6 @@ jobs:
     concurrency:
       group: dev-merge-deploy
       cancel-in-progress: false
-    outputs:
 
     steps:
       # Public repo, public logs. Everything that locates this site's resources
