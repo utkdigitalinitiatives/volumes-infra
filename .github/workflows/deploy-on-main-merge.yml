@@ -270,6 +270,9 @@ jobs:
 
       - name: Deployment Summary
         if: always() && steps.vmss.outputs.application_url != ''
+        # Payload text goes through env so the shell never runs it as code.
+        env:
+          DRUPAL_SHA: ${{ github.event.client_payload.drupal_sha }}
         run: |
           {
             echo "## Production Deployment Complete"
@@ -277,7 +280,7 @@ jobs:
             echo "**Image Version:** ${{ needs.get-image-version.outputs.image_version }}"
             echo "**VMSS:** ${{ steps.vmss.outputs.vmss_name }}"
             echo "**Application URL:** ${{ steps.vmss.outputs.application_url }}"
-            echo "**Drupal SHA:** ${{ github.event.client_payload.drupal_sha }}"
+            echo "**Drupal SHA:** $DRUPAL_SHA"
             echo ""
             echo "Rolling update completed. Verify the application at the URL above."
           } >> "$GITHUB_STEP_SUMMARY"
