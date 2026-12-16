@@ -409,7 +409,10 @@ runcmd:
     if [ -d "$DRUPAL_ROOT/web/modules/contrib/az_blob_fs" ] && \
        ! sudo -u drupal $DRUSH pm:list --status=enabled --field=name 2>/dev/null | grep -qx az_blob_fs; then
       echo "Pre-installing key + az_blob_fs (config:import cannot install a stream-wrapper module)..." >> /var/log/cloud-init-output.log
-      sudo -u drupal $DRUSH en key -y >> /var/log/cloud-init-output.log 2>&1
+      # config:import --partial refuses to run unless core's config module is on.
+      # mccarthy's site config includes it; a minimal install does not. The full
+      # import afterwards sets it to whatever the app's core.extension.yml says.
+      sudo -u drupal $DRUSH en key config -y >> /var/log/cloud-init-output.log 2>&1
       if [ -f "$CONFIG_SYNC_DIR/key.key.azure_blob_key.yml" ]; then
         SEED_DIR=$(mktemp -d)
         cp "$CONFIG_SYNC_DIR/key.key.azure_blob_key.yml" "$SEED_DIR/"
